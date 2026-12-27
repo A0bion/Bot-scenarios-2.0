@@ -12,7 +12,7 @@ You can also open `index.html` by double-clicking it.
 ## Add a scenario
 
 1. Put the picture in `pics/`, named by number: `163.webp`. 520 by 780 pixels fits best.
-2. Add a row to `scenarios.json` with the same fields as the others and `"n": 163`.
+2. Add a row to `scenarios.json` with the same fields as the others and `"n": 163`. `"tags"` takes as many tags as you like, spelled as in `assets/tags.js`.
 
 That is enough for the page to show it. To give it a small, fast picture and a place in the painted edge as well, run:
 
@@ -23,10 +23,14 @@ python tools/refresh.py
 
 The script writes `thumbs/` and three files in `assets/`: `edge.webp`, `tints.js` and `local-copy.js`. It never changes `scenarios.json` or `pics/`. Run it after editing a scenario too, because the double-click version reads `local-copy.js`.
 
+## Change the tags
+
+Names, icons, hover notes and order are all in `assets/tags.js`. Which scenario has which tag is in `scenarios.json`.
+
 ## Links you can share
 
 - One scenario: `#s42`
-- A filtered page: `?setting=Fantasy&tone=Comedy,Fluff`, also `q=`, `order=title`, `order=colour`, `view=text`
+- A filtered page: `?tags=Magical,Comedy`, also `q=`, `order=title`, `order=colour`, `view=text`
 
 ## Fonts
 

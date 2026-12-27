@@ -4,8 +4,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const TONES = ['Comedy', 'Fluff', 'Slow burn', 'Slice of life', 'Angst', 'Suspense', 'Spicy', 'Dead dove'];
-const SETS = ['Modern', 'Fantasy', 'Sci-fi', 'Supernatural', 'Superhero', 'Period'];
+/* Tags, their icons and their hover notes live in assets/tags.js */
+const GROUPS = window.TAGS || {};
+const TAG = new Map(Object.values(GROUPS).flat().map(([name, icon, note]) => [name, { icon, note }]));
 const USER = '{{user}}';
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 const TINTS = window.TINTS || {};
@@ -25,7 +26,7 @@ let me = store.get('name', '');
 
 /* ---------- state ---------- */
 let book = [], shown = [], current = null;
-const f = { q: '', sets: new Set(), tones: new Set(), saved: false, answered: false, sort: 'n', view: 'wall' };
+const f = { q: '', tags: new Set(), saved: false, answered: false, sort: 'n', view: 'wall' };
 
 /* ---------- small helpers ---------- */
 let toastTimer;
@@ -47,8 +48,7 @@ const copy = async (text, done) => {
   }
 };
 const whoLine = d => d.name + (/^\d+$/.test(d.age) ? `, ${d.age}` : ` (${d.age})`);
-const tagsOf = d => [d.setting, ...d.tones, d.pair].filter(Boolean);
-const asText = d => `${d.title}\n${whoLine(d)}\n${tagsOf(d).join(', ')}\n\n${d.text}` + (answers[d.n] ? `\n\n${USER}: ${answers[d.n]}` : '');
+const asText = d => `${d.title}\n${whoLine(d)}\n${d.tags.join(', ')}\n\n${d.text}` + (answers[d.n] ? `\n\n${USER}: ${answers[d.n]}` : '');
 
 /* The scenario paragraph, word for word. Only {{user}} gets its own element, so it can be styled or show a name. */
 const story = (el, text) => {
@@ -65,6 +65,44 @@ const rename = () => {
 };
 const dye = (el, d) => { el.style.setProperty('--h', d.h); el.style.setProperty('--c', d.c); };
 
+/* ---------- tags ---------- */
+const tagButton = (cls, t) => {
+  const b = make('button', cls); b.type = 'button'; b.dataset.tag = t;
+  const { icon, note } = TAG.get(t) || {};
+  if (icon) { const i = make('i', '', icon); i.setAttribute('aria-hidden', 'true'); b.append(i); }
+  if (note) b.setAttribute('aria-description', note);
+  b.append(make('span', '', t)); return b;
+};
+/* A picture has room for one line of tags, so it leads with the ones fewest scenarios share */
+const uses = new Map();
+const rareFirst = list => [...list].sort((a, b) => uses.get(a) - uses.get(b));
+const onlyTag = t => { clearAll(); f.tags.add(t); refresh(); if (reader.isOpen) reader.close(); toTop(true); };
+/* One note, shared by every tag. As a popover it sits above the reader too, and no card can cut it off. */
+const tip = (() => {
+  const box = $('tip'); let on = null, timer;
+  const hide = () => { clearTimeout(timer); if (!on) return; on = null; if (box.hidePopover) { if (box.matches(':popover-open')) box.hidePopover(); } else box.style.display = 'none'; };
+  const show = b => {
+    const t = b.dataset.tag, note = (TAG.get(t) || {}).note; if (!note || !b.isConnected) return;
+    on = b; const none = !book.some(d => d.tags.includes(t));
+    box.replaceChildren(make('strong', '', t), note + (none ? ' No scenario has this tag yet.' : ''));
+    if (box.showPopover) { if (!box.matches(':popover-open')) box.showPopover(); } else box.style.display = 'block';
+    const r = b.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, up = r.top - h - 8;
+    box.style.left = Math.max(8, Math.min(document.documentElement.clientWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px';
+    box.style.top = (up > 8 ? up : r.bottom + 8) + 'px';
+  };
+  const tagAt = e => e.target.closest?.('[data-tag]');
+  document.addEventListener('pointerover', e => {
+    if (e.pointerType === 'touch') return;
+    const b = tagAt(e); if (b === on && b) return;
+    const quick = !!on; hide(); if (b) timer = setTimeout(show, quick ? 0 : 140, b);
+  });
+  document.documentElement.addEventListener('pointerleave', hide);
+  document.addEventListener('focusin', e => { const b = tagAt(e); hide(); if (b && b.matches(':focus-visible')) show(b); });
+  addEventListener('scroll', hide, { capture: true, passive: true });
+  document.addEventListener('click', hide, true);
+  return { hide };
+})();
+
 /* ---------- the wall ---------- */
 const SIZES = '(max-width:700px) 50vw, 250px';
 const buildEntry = d => {
@@ -76,10 +114,12 @@ const buildEntry = d => {
   const say = make('div', 'say'), h = make('h2'), ha = make('a'), peek = make('div', 'peek'), p = make('p', 'story');
   ha.href = '#s' + d.n; ha.tabIndex = -1; ha.append(make('span', 'n', d.n), ' ', make('span', 't', d.title)); h.append(ha);
   story(p, d.text); peek.append(p);
+  const tags = make('div', 'tags');
+  tags.append(...rareFirst(d.tags).map(t => { const b = tagButton('tag', t); b.tabIndex = -1; b.onclick = () => onlyTag(t); return b; }));
   const act = make('div', 'do'), c = make('button', 'link', 'Copy scenario'); c.type = 'button';
   c.onclick = () => copy(asText(d), me ? `Copied, with ${USER} left in` : 'Copied');
   act.append(c);
-  say.append(h, make('p', 'who', whoLine(d)), make('p', 'tags', tagsOf(d).join(', ')), peek, act, make('p', 'file', d.file));
+  say.append(h, make('p', 'who', whoLine(d)), tags, peek, act, make('p', 'file', d.file));
   const r = make('button', 'ribbon'); r.type = 'button'; r.append($('r-save').querySelector('svg').cloneNode(true), make('span', '', `Save ${d.title}`));
   r.title = 'Save'; r.onclick = () => toggleSave(d);
   el.append(a, say, r);
@@ -105,35 +145,38 @@ const morph = (el, change) => {
 };
 
 /* ---------- finding ---------- */
-const passes = (d, skip) => {
+const passes = d => {
   if (f.q && !d.hit(f.q)) return false;
-  if (skip !== 'set' && f.sets.size && !f.sets.has(d.setting)) return false;
-  for (const t of f.tones) if (!d.tones.includes(t) && d.pair !== t) return false;
+  for (const t of f.tags) if (!d.tags.includes(t)) return false;
   if (f.saved && !saved.has(d.n)) return false;
   if (f.answered && !answers[d.n]) return false;
   return true;
 };
 const facet = (host, label, isOn, toggle, count) => {
-  const b = make('button', 'facet', label), n = make('small'); b.type = 'button'; b.append(n);
-  b.onclick = () => { toggle(); refresh(); toTop(); };
+  const b = tagButton('facet', label), n = make('small'); b.append(n);
+  b.onclick = () => { if (b.getAttribute('aria-disabled') === 'true') return; toggle(); refresh(); toTop(); };
   host.append(b);
-  return () => { const c = count(), on = isOn(); n.textContent = c; b.setAttribute('aria-pressed', on); b.disabled = !c && !on; };
+  return () => { const c = count(), on = isOn(); n.textContent = c; b.setAttribute('aria-pressed', on); b.setAttribute('aria-disabled', !c && !on); };
 };
 /* After a filter changes far down the page, go back to the first result */
 const toTop = force => {
-  const y = document.querySelector('main').getBoundingClientRect().top + scrollY - (getComputedStyle($('bar')).position === 'sticky' ? $('bar').offsetHeight : 0);
+  const y = document.querySelector('main').getBoundingClientRect().top + scrollY - (getComputedStyle($('bar')).position === 'sticky' ? $('bar').offsetHeight + ($('shelf').classList.contains('pulled') ? $('shelf').offsetHeight : 0) : 0);
   if (force || scrollY > y) scrollTo({ top: y, behavior: 'instant' });
 };
 const flip = (set, v) => set.has(v) ? set.delete(v) : set.add(v);
 const facets = [];
 const buildFacets = () => {
-  const extra = (list, seen) => [...list, ...[...new Set(seen)].filter(x => x && !list.includes(x))];
-  for (const s of extra(SETS, book.map(d => d.setting)))
-    facets.push(facet($('sets'), s, () => f.sets.has(s), () => flip(f.sets, s), () => book.filter(d => d.setting === s && passes(d, 'set')).length));
-  for (const t of extra(TONES, book.flatMap(d => [...d.tones, d.pair])))
-    facets.push(facet($('tones'), t, () => f.tones.has(t), () => flip(f.tones, t), () => book.filter(d => (d.tones.includes(t) || d.pair === t) && passes(d)).length));
-  facets.push(facet($('mine'), 'Saved', () => f.saved, () => { f.saved = !f.saved; }, () => saved.size));
-  facets.push(facet($('mine'), 'Answered', () => f.answered, () => { f.answered = !f.answered; }, () => Object.keys(answers).length));
+  const row = (name, list) => {
+    const g = make('div', 'group'), chips = make('div', 'chips'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', name);
+    g.append(make('span', 'label', name), chips); $('shelf').append(g);
+    for (const t of list) facets.push(facet(chips, t, () => f.tags.has(t), () => flip(f.tags, t), () => shown.filter(d => d.tags.includes(t)).length));
+    return chips;
+  };
+  for (const [name, list] of Object.entries(GROUPS)) row(name, list.map(t => t[0]));
+  const other = [...new Set(book.flatMap(d => d.tags))].filter(t => !TAG.has(t)); if (other.length) row('Other', other);
+  const mine = row('Yours', []);
+  facets.push(facet(mine, 'Saved', () => f.saved, () => { f.saved = !f.saved; }, () => saved.size));
+  facets.push(facet(mine, 'Answered', () => f.answered, () => { f.answered = !f.answered; }, () => Object.keys(answers).length));
 };
 const ORDER = {
   n: (a, b) => a.n - b.n,
@@ -149,12 +192,12 @@ const refresh = () => {
   if (lastOrder !== f.sort) { list.append(...[...book].sort(ORDER[f.sort]).map(d => d.el)); lastOrder = f.sort; }
   list.className = f.view + (f.saved ? ' kept' : '');
   facets.forEach(u => u());
-  const filtered = f.q || f.sets.size || f.tones.size || f.saved || f.answered;
+  const filtered = f.q || f.tags.size || f.saved || f.answered;
   $('clear').hidden = !filtered;
   $('copyall').hidden = !((f.saved || f.answered) && shown.length);
   $('copyall').textContent = shown.length === 1 ? 'Copy this one' : `Copy these ${shown.length}`;
-  const side = f.sets.size + f.tones.size + f.saved + f.answered;
-  $('more').textContent = side ? `Filters (${side})` : 'Filters';
+  const side = f.tags.size + f.saved + f.answered;
+  $('more').textContent = side ? `Tags (${side})` : 'Tags';
   $('count').textContent = shown.length ? `${shown.length} of ${book.length} scenarios`
     : f.saved && !saved.size ? 'Nothing saved yet. Pull the ribbon on any scenario to keep it here.'
     : f.answered && !Object.keys(answers).length ? 'No answers yet. Open a scenario and write one in the box under it.'
@@ -179,14 +222,13 @@ const highlight = () => {
   }
   if (ranges.length) CSS.highlights.set('found', new Highlight(...ranges));
 };
-const clearAll = () => { f.q = ''; $('q').value = ''; f.sets.clear(); f.tones.clear(); f.saved = f.answered = false; };
+const clearAll = () => { f.q = ''; $('q').value = ''; f.tags.clear(); f.saved = f.answered = false; };
 
 /* Filters live in the address, so a filtered page can be linked to */
 const writeUrl = () => {
   const p = new URLSearchParams();
   if (f.q) p.set('q', f.q);
-  if (f.sets.size) p.set('setting', [...f.sets].join(','));
-  if (f.tones.size) p.set('tone', [...f.tones].join(','));
+  if (f.tags.size) p.set('tags', [...f.tags].join(','));
   if (f.saved) p.set('saved', '1');
   if (f.answered) p.set('answered', '1');
   if (f.sort !== 'n') p.set('order', f.sort);
@@ -197,7 +239,10 @@ const writeUrl = () => {
 const readUrl = () => {
   const p = new URLSearchParams(location.search), list = k => (p.get(k) || '').split(',').filter(Boolean);
   f.q = fold((p.get('q') || '').trim()); $('q').value = p.get('q') || '';
-  f.sets = new Set(list('setting')); f.tones = new Set(list('tone'));
+  /* Older links used setting= and tone=. Whatever still exists as a tag keeps working. */
+  const known = new Map([...TAG.keys(), ...book.flatMap(d => d.tags)].map(t => [t.toLowerCase(), t]));
+  known.set('spicy', 'Smut'); known.set('period', 'Historical');
+  f.tags = new Set([...list('tags'), ...list('setting'), ...list('tone')].map(t => known.get(t.toLowerCase())).filter(Boolean));
   f.saved = p.has('saved'); f.answered = p.has('answered');
   if (ORDER[p.get('order')]) f.sort = p.get('order');
   if (p.get('view') === 'text') f.view = 'text';
@@ -308,7 +353,7 @@ const edge = (() => {
   const label = d => {
     if (labelled === d) return; labelled = d;
     leaf.href = '#s' + d.n; leaf.firstChild.textContent = d.title; leaf.lastChild.textContent = whoLine(d);
-    dye(host.parentNode, d); dye($('bar'), d);             /* the page is lit by the open picture */
+    dye(host.parentNode, d); dye($('bar'), d); dye($('shelf'), d);             /* the page is lit by the open picture */
   };
   const wake = () => { if (!raf) { raf = requestAnimationFrame(draw); } };
   const live = () => pages.filter(p => p.to);
@@ -431,11 +476,7 @@ const reader = (() => {
     $('r-title').textContent = d.title; $('r-who').textContent = whoLine(d);
     story($('r-text'), d.text); $('r-file').textContent = `Picture ${d.n}: ${d.file}`;
     const im = $('r-img'); im.parentNode.style.backgroundImage = `url(${thumb(d.n)})`; im.src = pic(d.n); im.alt = `Picture ${d.n}: ${d.name}`;
-    $('r-tags').replaceChildren(...tagsOf(d).map(t => {
-      const b = make('button', '', t); b.type = 'button'; b.title = `Show every ${t} scenario`;
-      b.onclick = () => { clearAll(); (t === d.setting ? f.sets : f.tones).add(t); refresh(); close(); toTop(true); };
-      return b;
-    }));
+    tip.hide(); $('r-tags').replaceChildren(...d.tags.map(t => { const b = tagButton('tag', t); b.onclick = () => onlyTag(t); return b; }));
     $('r-answer').value = answers[d.n] || ''; copyLabel(); markSaved(d);
     for (const [id, step, word] of [['r-prev', -1, 'Previous'], ['r-next', 1, 'Next']]) {
       const n = beside(step), b = $(id); b.disabled = !n; if (!n) continue;
@@ -500,7 +541,7 @@ const reader = (() => {
     const d = current, card = { spec: 'chara_card_v2', spec_version: '2.0', data: {
       name: d.name, description: '', personality: '', scenario: d.text, first_mes: '', mes_example: '',
       creator_notes: `${d.title}. Age: ${d.age}.`, system_prompt: '', post_history_instructions: '', alternate_greetings: [],
-      tags: tagsOf(d), creator: '', character_version: '', extensions: {} } };
+      tags: d.tags, creator: '', character_version: '', extensions: {} } };
     const a = make('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(card, null, 2)], { type: 'application/json' }));
     a.download = `${pad(d.n)}-${fold(d.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Card downloaded');
@@ -545,7 +586,21 @@ document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => { f.vi
 $('surprise').onclick = surprise;
 $('clear').onclick = () => { clearAll(); refresh(); toTop(); $('q').focus({ preventScroll: true }); };
 $('copyall').onclick = () => copy(shown.map(asText).join('\n\n\n'), `Copied ${shown.length}`);
-$('more').onclick = () => { const on = $('panel').classList.toggle('open'); $('more').setAttribute('aria-expanded', on); };
+/* The shelf of tags lies under the search bar and scrolls away with the page. The Tags button pulls it back down
+   from anywhere, or puts it away. On small screens it starts closed and brings the other controls with it. */
+const small = matchMedia('(max-width:820px)');
+const shelfShown = () => { const r = $('shelf').getBoundingClientRect(); return r.height > 0 && r.bottom > $('bar').getBoundingClientRect().bottom + 24; };
+const sayShelf = () => $('more').setAttribute('aria-expanded', small.matches ? $('panel').classList.contains('open') : shelfShown());
+const pullShelf = on => {
+  const bar = $('bar'), stuck = bar.getBoundingClientRect().top <= 0;
+  /* Far down the page the shelf only slides out of sight; near its own place it folds away */
+  const far = !small.matches && document.querySelector('main').getBoundingClientRect().top <= bar.getBoundingClientRect().bottom;
+  $('shelf').classList.toggle('pulled', on); $('shelf').classList.toggle('shut', !on && !far); $('panel').classList.toggle('open', on); sayShelf();
+  if (!on && stuck) requestAnimationFrame(() => requestAnimationFrame(() => { const y = bar.getBoundingClientRect().top; if (y > 0) scrollBy({ top: y, behavior: 'instant' }); }));
+};
+$('more').onclick = () => pullShelf(small.matches ? !$('panel').classList.contains('open') : !shelfShown());
+new ResizeObserver(() => document.documentElement.style.setProperty('--bar', $('bar').offsetHeight + 'px')).observe($('bar'));
+new IntersectionObserver(sayShelf, { rootMargin: '-90px 0px 0px 0px', threshold: [0, .1] }).observe($('shelf'));
 $('me').value = me;
 $('me').oninput = () => { me = $('me').value.trim(); store.set('name', me); rename(); };
 $('theme').onclick = () => {
@@ -593,11 +648,13 @@ const load = async () => {
 };
 load().then(async list => {
   book = list.map(d => {
-    const [h, c] = TINTS[d.n] || [8, .09], hay = fold([d.name, d.title, d.text, d.file, d.pair, d.setting, ...d.tones].join(' '));
+    d.tags = d.tags || [];
+    const [h, c] = TINTS[d.n] || [8, .09], hay = fold([d.name, d.title, d.text, d.file, ...d.tags].join(' '));
     const x = { ...d, h, c, hit: q => /^\d{1,3}$/.test(q) ? String(d.n) === q : q.split(/\s+/).every(w => hay.includes(w)) };
     x.hueAt = hueAt(x); return x;
   });
   const intro = document.querySelector('.head p').firstChild; intro.data = intro.data.replace(/^\d+/, book.length);
+  for (const d of book) for (const t of d.tags) uses.set(t, (uses.get(t) || 0) + 1);
   readUrl(); book.forEach(buildEntry); buildFacets(); rename(); edge.start(); refresh(); reader.sync();
   const fresh = book.filter(d => !TINTS[d.n]);
   if (fresh.length) { await Promise.all(fresh.map(sample)); edge.resort(); if (f.sort === 'colour') { lastOrder = ''; refresh(); } }
