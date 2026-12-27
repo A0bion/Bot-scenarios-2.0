@@ -257,9 +257,21 @@ const edge = (() => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H + RIBBON);
     const gold = getComputedStyle(document.documentElement).getPropertyValue('--gold');
     let lead = null, best = 0;
+    /* Closed pages stand a little shorter and swell towards the open one, like a wave under the pointer */
+    const shape = new Path2D(), box = []; let u = 0;
     pages.forEach((p, i) => {
-      const { x, w, k } = rects[i]; if (w < .05) return;
-      const x0 = Math.round(x * dpr) / dpr, x1 = Math.round((x + w) * dpr) / dpr, ww = Math.max(1 / dpr, x1 - x0);
+      const { x, w, k } = rects[i], off = (u + p.m / 2 - pos) / (W < 700 ? 22 : 15); u += p.m;
+      if (w < .05) return;
+      const x0 = Math.round(x * dpr) / dpr, x1 = Math.round((x + w) * dpr) / dpr, full = Math.max(1 / dpr, x1 - x0);
+      const ww = full > 4 ? full - Math.min(6, 1 + full * .04) : full;
+      const lift = Math.max(Math.min(1, k * 1.15), Math.min(1, w / pageW * 1.2), .55 / (1 + off * off)), hh = H * (.7 + .3 * lift);
+      box[i] = { x0, ww, y: (H - hh) / 2, hh };
+      shape.roundRect(x0, (H - hh) / 2, ww, hh, full > 4 ? Math.min(14, ww / 2.6) : 0);
+    });
+    ctx.save(); ctx.clip(shape);
+    pages.forEach((p, i) => {
+      const { w, k } = rects[i]; if (!box[i]) return;
+      const { x0, ww } = box[i];
       const cell = TINTS[p.d.n];
       if (cell && strip.complete && strip.naturalWidth) {
         const sw = Math.min(CELL[0], ww / H * CELL[1]);
@@ -274,12 +286,16 @@ const edge = (() => {
           ctx.drawImage(im, (iw - sw) / 2, 0, sw, ih, x0, 0, ww, H); ctx.globalAlpha = 1;
         }
       }
-      if (ww > 7) { ctx.fillStyle = 'rgba(20,0,8,.5)'; ctx.fillRect(x0, 0, 1, H); }
+      if (k >= best) { best = k; lead = i; }
+    });
+    ctx.restore();
+    pages.forEach((p, i) => {
+      if (!box[i]) return;
+      const { x0, ww, y, hh } = box[i], foot = y + hh;
       if (saved.has(p.d.n) && p.m > .5) {                  /* bookmark ribbons hang out of the book */
         const rw = Math.max(5, Math.min(13, ww * .5)), rx = x0 + ww / 2 - rw / 2;
-        ctx.fillStyle = gold; ctx.beginPath(); ctx.moveTo(rx, H); ctx.lineTo(rx + rw, H); ctx.lineTo(rx + rw, H + 22); ctx.lineTo(rx + rw / 2, H + 16); ctx.lineTo(rx, H + 22); ctx.fill();
+        ctx.fillStyle = gold; ctx.beginPath(); ctx.moveTo(rx, foot); ctx.lineTo(rx + rw, foot); ctx.lineTo(rx + rw, foot + 22); ctx.lineTo(rx + rw / 2, foot + 16); ctx.lineTo(rx, foot + 22); ctx.fill();
       }
-      if (k >= best) { best = k; lead = i; }
     });
     if (lead != null) {
       const w = leaf.offsetWidth, x = Math.max(side, Math.min(W - w - side, rects[lead].x));
@@ -292,6 +308,7 @@ const edge = (() => {
   const label = d => {
     if (labelled === d) return; labelled = d;
     leaf.href = '#s' + d.n; leaf.firstChild.textContent = d.title; leaf.lastChild.textContent = whoLine(d);
+    dye(host.parentNode, d); dye($('bar'), d);             /* the page is lit by the open picture */
   };
   const wake = () => { if (!raf) { raf = requestAnimationFrame(draw); } };
   const live = () => pages.filter(p => p.to);
@@ -368,7 +385,7 @@ const edge = (() => {
   const plate = () => {
     const i = pages.indexOf(target), r = rects[i]; if (!r || r.w < pageW * .6) return null;
     const im = make('img'); im.src = thumb(target.d.n); im.alt = '';
-    im.style.cssText = `position:absolute;top:0;left:${r.x}px;width:${r.w}px;height:${H}px;object-fit:cover;pointer-events:none`;
+    im.style.cssText = `position:absolute;top:0;left:${r.x}px;width:${r.w}px;height:${H}px;object-fit:cover;border-radius:14px;pointer-events:none`;
     host.append(im); im.temporary = true; return im;
   };
 

@@ -30,4 +30,4 @@ The script writes `thumbs/` and three files in `assets/`: `edge.webp`, `tints.js
 
 ## Fonts
 
-Grenze Gotisch, Alegreya and Alegreya Sans, under the SIL Open Font License (`assets/fonts/OFL.txt`).
+Mona Sans and Alegreya, under the SIL Open Font License (`assets/fonts/OFL.txt`).
