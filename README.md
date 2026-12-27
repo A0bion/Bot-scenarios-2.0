@@ -25,7 +25,15 @@ The script writes `thumbs/` and three files in `assets/`: `edge.webp`, `tints.js
 
 ## Change the tags
 
-Names, icons, hover notes and order are all in `assets/tags.js`. Which scenario has which tag is in `scenarios.json`.
+Names, icons, hover notes, colours and order are all in `assets/tags.js`. The colour is one number from 0 to 360 (a hue), and the pill's light, dark and selected shades follow from it. Which scenario has which tag is in `scenarios.json`.
+
+## The wheel
+
+- Point at a page to lift it out, click to open it.
+- Drag, scroll sideways or hold Shift and scroll to turn it. The arrow buttons and the arrow keys turn one page at a time.
+- The strip underneath is the whole book. Click or drag on it to jump. Gold marks are saved scenarios.
+
+A closed page is always at least 22 pixels wide, or 16 on a phone, however many scenarios there are. To change that, look for `thin =` in `assets/book.js`.
 
 ## Links you can share
 

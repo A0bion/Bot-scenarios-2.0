@@ -32,6 +32,11 @@
     <canvas></canvas>
   </div>
   <div id="leaf"><a href="#"><strong></strong><span></span></a></div>
+  <div class="dial">
+    <div id="map" aria-hidden="true" title="The whole book. Click or drag to jump."><canvas></canvas></div>
+    <button id="e-prev" class="step" type="button" aria-label="Previous picture" title="Previous (hold to keep turning)"><svg viewBox="0 0 12 24" aria-hidden="true"><path d="M10 4 2 12l8 8"/></svg></button>
+    <button id="e-next" class="step" type="button" aria-label="Next picture" title="Next (hold to keep turning)"><svg viewBox="0 0 12 24" aria-hidden="true"><path d="m2 4 8 8-8 8"/></svg></button>
+  </div>
 </header>
 
 <div id="bar" class="dyed" style="--h:20;--c:.1">
@@ -64,7 +69,7 @@
 </main>
 
 <footer>
-  <p>Saved scenarios, answers and your name stay in this browser and are never sent anywhere.</p>
+  <p>Saved scenarios and your name stay in this browser and are never sent anywhere.</p>
   <p class="keys"><kbd>/</kbd> search <kbd>R</kbd> surprise me <kbd>←</kbd> <kbd>→</kbd> turn pages <kbd>S</kbd> save <kbd>C</kbd> copy <kbd>Esc</kbd> close</p>
 </footer>
 
@@ -78,7 +83,6 @@
       <p id="r-who" class="who"></p>
       <div id="r-tags" class="tags"></div>
       <p id="r-text" class="story"></p>
-      <label class="turnbox"><span id="r-ask"></span><textarea id="r-answer" rows="2" spellcheck="true"></textarea></label>
       <div class="do">
         <button id="r-copy" class="primary" type="button">Copy scenario</button>
         <button id="r-link" class="link" type="button">Copy link</button>

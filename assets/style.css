@@ -37,7 +37,7 @@ html{scrollbar-color:var(--rule) var(--ground)}
 body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.5 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
 h1,h2,p{margin:0}
 h1,h2{font-family:var(--sans);line-height:1.1;text-wrap:balance}
-button,input,select,textarea{font:inherit;color:inherit}
+button,input,select{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 [hidden]{display:none!important}
@@ -60,13 +60,24 @@ h1{font-size:clamp(30px,4.3vw,68px);font-weight:700;font-stretch:118%;letter-spa
 .head p{color:light-dark(#43434c,#c3c3cc);font-size:14px;text-wrap:pretty;justify-self:end;max-width:54ch}
 #theme{margin-right:-11px}
 #edge{position:relative;margin-top:clamp(18px,2.4vw,34px);height:calc(clamp(250px,min(36vw,50vh),520px) + 30px);cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#edge.held{cursor:grabbing}
 #edge canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #edge:focus-visible{outline-offset:-3px;border-radius:12px}
-#leaf{height:104px;position:relative}
-#leaf a{position:absolute;left:0;top:-12px;max-width:min(520px,calc(100vw - 36px));color:inherit;text-decoration:none;will-change:transform;display:grid}
+#leaf{height:92px;position:relative}
+#leaf a{position:absolute;left:0;top:-5px;max-width:min(520px,calc(100vw - 36px));color:inherit;text-decoration:none;will-change:transform;display:grid}
 #leaf strong{font-size:clamp(23px,2.3vw,34px);font-weight:600;letter-spacing:-.03em;line-height:1.08;text-wrap:balance}
 #leaf a:hover strong{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:6px}
 #leaf span{color:var(--soft);margin-top:6px}
+/* Under the wheel: the whole book in one strip, and buttons that turn one page at a time */
+.dial{display:grid;grid-template-columns:1fr 44px 44px;gap:8px;align-items:center;padding:0 var(--side) 14px}
+#map{height:41px;margin-right:12px;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .25s,visibility .25s}
+#map canvas{display:block;width:100%;height:100%}
+#map.idle{opacity:0;visibility:hidden}
+.step{display:grid;place-items:center;width:44px;height:44px;border-radius:99px;background:oklch(from var(--ink) l c h/.1);user-select:none;-webkit-user-select:none}
+.step:hover:not(:disabled){background:var(--bright);color:var(--on-bright)}
+.step:active:not(:disabled){transform:scale(.94)}
+.step:disabled{opacity:.35;cursor:default}
+.step svg{width:11px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 
 /* Finding things */
 #bar{position:sticky;top:0;z-index:3;background:oklch(from var(--ground) l c h/.82);-webkit-backdrop-filter:blur(22px) saturate(1.6);backdrop-filter:blur(22px) saturate(1.6);padding:12px var(--side) 10px;display:grid;grid-template-columns:minmax(200px,1fr) auto auto auto;gap:8px 20px;align-items:center}
@@ -75,9 +86,9 @@ h1{font-size:clamp(30px,4.3vw,68px);font-weight:700;font-stretch:118%;letter-spa
 @media (max-height:640px){#bar,#shelf.pulled{position:static}}
 .line{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
 .main{flex-wrap:nowrap;gap:8px}
-input,select,textarea{background:var(--well);border:0;min-height:44px;padding:0 18px;border-radius:99px;font-size:15px}
-input::placeholder,textarea::placeholder{color:var(--soft);opacity:1}
-input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0}
+input,select{background:var(--well);border:0;min-height:44px;padding:0 18px;border-radius:99px;font-size:15px}
+input::placeholder{color:var(--soft);opacity:1}
+input:focus-visible,select:focus-visible{outline-offset:0}
 input[type=search]::-webkit-search-cancel-button{cursor:pointer}
 #q{flex:1;width:100%}
 select{appearance:none;padding-right:38px;cursor:pointer;
@@ -94,24 +105,36 @@ select option{background:var(--ground);color:var(--ink)}
 .pair button:hover{color:var(--ink)}
 .pair [aria-pressed=true]{color:var(--ink);font-weight:600;background:light-dark(#fff,#3a3a41)}
 /* The shelf of tags */
-#shelf{display:grid;gap:4px;padding:2px var(--side) 12px;background:var(--ground)}
+#shelf{display:grid;gap:9px;padding:6px var(--side) 16px;background:var(--ground)}
 #shelf.pulled{position:sticky;top:var(--bar,64px);z-index:2;max-height:calc(100dvh - var(--bar,64px));overflow-y:auto;overscroll-behavior:contain;box-shadow:0 18px 30px -18px oklch(0 0 0/.35)}
 #shelf.shut{display:none}
 .group{display:grid;grid-template-columns:84px 1fr}
-.group .label{color:var(--soft);font-size:13px;line-height:34px}
-.chips{display:flex;flex-wrap:wrap;gap:0 2px}
-.facet{min-height:34px;padding:0 11px;border-radius:99px;font-size:14px;white-space:nowrap}
-.facet i,.tag i{font-style:normal;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-weight:400;margin-right:.45em}
-.facet small{font-size:12px;color:var(--soft);margin-left:5px}
-.facet:hover:not([aria-disabled=true]){background:var(--well)}
-.facet[aria-pressed=true],.facet[aria-pressed=true]:hover{background:var(--bright);color:var(--on-bright);font-weight:600}
-.facet[aria-pressed=true] small{color:inherit;font-weight:400}
-.facet[aria-disabled=true]{opacity:.42;cursor:default}
+.group .label{color:var(--soft);font-size:13px;line-height:36px}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
 
-/* Tags on the pictures and in the reader take the colour of their picture */
+/* A tag is a pill in its own colour (--t, from assets/tags.js), the same one everywhere it appears */
+.facet,.tag{
+  --lit:light-dark(oklch(.52 .17 var(--t)),oklch(.82 .135 var(--t)));
+  --on-lit:light-dark(#fff,oklch(.2 .05 var(--t)));
+  display:inline-flex;align-items:center;border-radius:99px;white-space:nowrap;line-height:1;font-weight:600;
+  color:light-dark(oklch(.36 .12 var(--t)),oklch(.95 .045 var(--t)));
+  background:light-dark(oklch(.92 .06 var(--t)),oklch(.37 .1 var(--t)));
+  box-shadow:inset 0 0 0 1px light-dark(oklch(.77 .11 var(--t)),oklch(.6 .14 var(--t)));
+  transition:background-color .15s,color .15s,box-shadow .2s,translate .15s}
+.facet{min-height:36px;padding:0 13px 0 12px;font-size:14px}
+.facet i,.tag i{font-style:normal;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-weight:400;margin-right:.45em}
+.facet small{font-size:12px;font-weight:500;margin-left:7px;opacity:.82}
+.facet:hover:not([aria-disabled=true]),.tag:hover{translate:0 -1px;background:light-dark(oklch(.87 .09 var(--t)),oklch(.46 .125 var(--t)));box-shadow:inset 0 0 0 1.5px var(--lit)}
+.facet[aria-pressed=true],.facet[aria-pressed=true]:hover{background:var(--lit);color:var(--on-lit);box-shadow:0 0 0 3px oklch(from var(--lit) l c h/.28),0 4px 20px -2px oklch(from var(--lit) l c h/.6)}
+.facet[aria-disabled=true]{opacity:.45;filter:saturate(.25);cursor:default}
+/* Saved is the only gold one */
+.facet.kept{--t:88;--lit:var(--gold);--on-lit:var(--on-gold)}
+.facet.kept::before{content:"";width:10px;height:15px;margin-right:8px;background:light-dark(#b07c00,var(--gold));clip-path:polygon(0 0,100% 0,100% 100%,50% 74%,0 100%)}
+.facet.kept[aria-pressed=true]::before{background:currentColor}
+
+/* Tags on the pictures and in the reader */
 .tags{display:flex;flex-wrap:wrap;gap:5px}
-.tag{display:inline-flex;align-items:center;min-height:24px;padding:0 9px;border-radius:99px;font-size:12px;line-height:1;white-space:nowrap;color:var(--page-ink);background:oklch(from var(--page-ink) l c h/.1)}
-.tag:hover{background:var(--bright);color:var(--on-bright)}
+.tag{min-height:26px;padding:0 10px;font-size:12.5px}
 #tip{position:fixed;inset:auto;margin:0;border:0;padding:10px 14px 11px;width:max-content;max-width:min(270px,calc(100vw - 16px));border-radius:12px;background:var(--ink);color:var(--ground);font:14px/1.4 var(--sans);text-wrap:pretty;pointer-events:none}
 #tip:not(:popover-open){display:none}
 #tip strong{display:block;font-weight:600}
@@ -120,7 +143,7 @@ select option{background:var(--ground);color:var(--ink)}
 
 /* The wall */
 #list{padding-inline:var(--side)}
-.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(158px,15.5vw,250px),1fr));grid-auto-flow:dense;gap:var(--gap)}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(158px,15.5vw,250px),1fr));gap:var(--gap)}
 .entry{position:relative;background:var(--page);color:var(--page-ink);border-radius:12px;overflow:hidden}
 .entry .shot{display:block;overflow:hidden;background:var(--page)}
 .entry img{display:block;width:100%;height:100%;object-fit:cover}
@@ -135,11 +158,9 @@ select option{background:var(--ground);color:var(--ink)}
 .wall .who{font-size:13px;line-height:1.35;margin-top:4px;color:var(--page-soft)}
 .wall :is(.do,.file){display:none}
 /* One line of tags on each picture; pointing at it brings out the rest */
-.wall .tags{margin-top:9px;max-height:24px;overflow:hidden;transition:max-height .32s var(--settle)}
-.wall .tag{background:oklch(from var(--page-ink) l c h/.16)}
-.wall .tag:hover{background:var(--bright)}
-@media (hover:hover){.wall .tag{pointer-events:auto}.wall .entry:hover .tags{max-height:200px}}
-.wall .entry:has(.shot:focus-visible) .tags{max-height:200px}
+.wall .tags{margin-top:10px;max-height:26px;overflow:hidden;transition:max-height .32s var(--settle)}
+@media (hover:hover){.wall .tag{pointer-events:auto}.wall .entry:hover .tags{max-height:240px}}
+.wall .entry:has(.shot:focus-visible) .tags{max-height:240px}
 .wall .peek{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s var(--settle)}
 .wall .story{overflow:hidden;font:15.5px/1.4 var(--book);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;visibility:hidden;transition:visibility .32s}
 .wall .story::before{content:"";display:block;height:8px}
@@ -147,14 +168,9 @@ select option{background:var(--ground);color:var(--ink)}
 .wall .entry:has(.shot:focus-visible) .peek{grid-template-rows:1fr}
 .wall .entry:has(.shot:focus-visible) .story{visibility:visible}
 .wall .shot:focus-visible{outline:3px solid #fff;outline-offset:-5px;border-radius:12px;z-index:1}
-/* A saved scenario takes up four places on the wall */
-@media (min-width:700px){
-  .wall:not(.kept) .saved{grid-column:span 2;grid-row:span 2}
-  .wall:not(.kept) .saved h2{font-size:32px;letter-spacing:-.035em;line-height:1.08}
-  .wall:not(.kept) .saved .who{font-size:16px;margin-top:8px}
-  .wall:not(.kept) .saved .story{font-size:18px;-webkit-line-clamp:9}
-  .wall:not(.kept) .saved .say{padding:100px 26px 24px}
-}
+/* Every card keeps its size and its place. A saved one gets a gold edge and its ribbon. */
+.wall .entry::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 2px var(--gold);opacity:0;transition:opacity .25s;z-index:1}
+.wall .saved::after{opacity:1}
 
 /* Ribbon: the bookmark that saves */
 .ribbon{position:absolute;top:0;right:14px;overflow:hidden;width:44px;height:64px;display:grid;justify-items:center;z-index:2}
@@ -214,11 +230,7 @@ html:has(dialog[open]){overflow:hidden}
 .page .tags{gap:7px;margin-top:16px}
 .page .tag{min-height:32px;padding:0 13px;font-size:14px}
 .page .story{font:clamp(19px,1.45vw,22px)/1.55 var(--book);margin-top:22px;text-wrap:pretty}
-.turnbox{display:grid;margin-top:26px;gap:8px}
-.turnbox span{font-weight:600;color:var(--bright)}
-.turnbox textarea{background:oklch(from var(--page-ink) l c h/.07);border-radius:14px;padding:14px 18px;font:19px/1.5 var(--book);resize:vertical;min-height:62px;caret-color:var(--bright);field-sizing:content;max-height:40vh}
-.turnbox textarea::placeholder{color:var(--page-soft)}
-.page .do{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:20px;align-items:center}
+.page .do{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:28px;align-items:center}
 .page .file{font-size:12px;color:var(--page-soft);overflow-wrap:anywhere;margin-top:auto;padding-top:28px}
 .page .ribbon{right:clamp(64px,7vw,104px);width:auto;height:78px;grid-template-columns:auto 30px;gap:12px;font-weight:600;color:var(--page-ink)}
 .page .ribbon svg{width:28px;height:58px;order:1}
@@ -251,7 +263,8 @@ html:has(dialog[open]){overflow:hidden}
   #shelf{gap:10px}#shelf:not(.pulled){display:none}
   .group{grid-template-columns:1fr}.group .label{line-height:1.9}
   .chips{gap:6px}
-  .facet{min-height:44px;padding:0 15px;background:var(--well)}
+  .facet{min-height:44px;padding:0 15px}
+  .dial{padding-bottom:10px}#map{margin-right:6px}
   .keys{display:none}
   .wall{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
   .wall h2{font-size:16px}

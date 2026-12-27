@@ -17,6 +17,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 CELL_W, CELL_H = 40, 300          # one page of the book edge, in pixels
+PER_ROW = 200                     # pages side by side in edge.webp before a new row starts (book.js uses the same number)
 THUMB = (300, 450)
 
 M1 = np.array([[.4122214708, .5363325363, .0514459929], [.2119034982, .6806995451, .1073969566], [.0883024619, .2817188376, .6299787005]])
@@ -65,7 +66,8 @@ def sliver(im, h, c):
 def main():
     book = json.loads((ROOT / 'scenarios.json').read_text(encoding='utf-8'))
     (ROOT / 'thumbs').mkdir(exist_ok=True)
-    strip = Image.new('RGB', (CELL_W * len(book), CELL_H))
+    # A WebP can be 16383 pixels wide at most, so a long book continues on the next row
+    strip = Image.new('RGB', (CELL_W * min(len(book), PER_ROW), CELL_H * math.ceil(len(book) / PER_ROW)))
     tints = {}
     for i, d in enumerate(book):
         name = f"{d['n']:03d}.webp"
@@ -73,7 +75,7 @@ def main():
         im.resize(THUMB, Image.LANCZOS).save(ROOT / 'thumbs' / name, quality=70, method=6)
         h, c = tint(im)
         tints[d['n']] = [h, c, i]
-        strip.paste(Image.fromarray(sliver(im, h, c).astype('uint8')), (i * CELL_W, 0))
+        strip.paste(Image.fromarray(sliver(im, h, c).astype('uint8')), (i % PER_ROW * CELL_W, i // PER_ROW * CELL_H))
     strip.save(ROOT / 'assets' / 'edge.webp', quality=58, method=6)
     small = lambda x: json.dumps(x, ensure_ascii=False, separators=(',', ':'))
     (ROOT / 'assets' / 'tints.js').write_text(f'window.TINTS={small(tints)};\n', encoding='utf-8')

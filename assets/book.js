@@ -6,7 +6,7 @@ const $ = id => document.getElementById(id);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 /* Tags, their icons and their hover notes live in assets/tags.js */
 const GROUPS = window.TAGS || {};
-const TAG = new Map(Object.values(GROUPS).flat().map(([name, icon, note]) => [name, { icon, note }]));
+const TAG = new Map(Object.values(GROUPS).flat().map(([name, icon, note, hue]) => [name, { icon, note, hue }]));
 const USER = '{{user}}';
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 const TINTS = window.TINTS || {};
@@ -21,12 +21,11 @@ const store = {
   set(k, v) { try { localStorage.setItem('scenario-book:' + k, JSON.stringify(v)); } catch (e) {} }
 };
 const saved = new Set(store.get('saved', []));
-const answers = store.get('answers', {});
 let me = store.get('name', '');
 
 /* ---------- state ---------- */
 let book = [], shown = [], current = null;
-const f = { q: '', tags: new Set(), saved: false, answered: false, sort: 'n', view: 'wall' };
+const f = { q: '', tags: new Set(), saved: false, sort: 'n', view: 'wall' };
 
 /* ---------- small helpers ---------- */
 let toastTimer;
@@ -48,7 +47,7 @@ const copy = async (text, done) => {
   }
 };
 const whoLine = d => d.name + (/^\d+$/.test(d.age) ? `, ${d.age}` : ` (${d.age})`);
-const asText = d => `${d.title}\n${whoLine(d)}\n${d.tags.join(', ')}\n\n${d.text}` + (answers[d.n] ? `\n\n${USER}: ${answers[d.n]}` : '');
+const asText = d => `${d.title}\n${whoLine(d)}\n${d.tags.join(', ')}\n\n${d.text}`;
 
 /* The scenario paragraph, word for word. Only {{user}} gets its own element, so it can be styled or show a name. */
 const story = (el, text) => {
@@ -58,17 +57,15 @@ const story = (el, text) => {
     if (part) el.append(part);
   });
 };
-const rename = () => {
-  document.querySelectorAll('.you').forEach(e => { e.textContent = me || USER; });
-  $('r-ask').textContent = `Your turn, ${me || USER}`;
-  $('r-answer').placeholder = `Write how ${me || USER} answers. It is kept in this browser.`;
-};
+const rename = () => document.querySelectorAll('.you').forEach(e => { e.textContent = me || USER; });
 const dye = (el, d) => { el.style.setProperty('--h', d.h); el.style.setProperty('--c', d.c); };
 
 /* ---------- tags ---------- */
 const tagButton = (cls, t) => {
   const b = make('button', cls); b.type = 'button'; b.dataset.tag = t;
-  const { icon, note } = TAG.get(t) || {};
+  const { icon, note, hue } = TAG.get(t) || {};
+  /* A tag without a colour of its own gets a steady one from its name */
+  b.style.setProperty('--t', hue ?? [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7));
   if (icon) { const i = make('i', '', icon); i.setAttribute('aria-hidden', 'true'); b.append(i); }
   if (note) b.setAttribute('aria-description', note);
   b.append(make('span', '', t)); return b;
@@ -127,21 +124,13 @@ const buildEntry = d => {
 };
 const markSaved = d => {
   const on = saved.has(d.n);
-  d.el.classList.toggle('saved', on); d.img.sizes = on ? '520px' : SIZES; d.ribbon.title = on ? 'Saved' : 'Save'; d.ribbon.setAttribute('aria-pressed', on);
+  d.el.classList.toggle('saved', on); d.ribbon.title = on ? 'Saved' : 'Save'; d.ribbon.setAttribute('aria-pressed', on);
   if (current === d) { $('r-save').setAttribute('aria-pressed', on); $('r-save').lastElementChild.textContent = on ? 'Saved' : 'Save'; }
 };
 const toggleSave = d => {
   saved.has(d.n) ? saved.delete(d.n) : saved.add(d.n);
   store.set('saved', [...saved]);
-  const go = () => { markSaved(d); refresh(); };
-  if (!$('reader').open && f.view === 'wall') morph(d.el, go); else go();
-};
-/* Let one tile grow or shrink smoothly while the rest of the wall settles around it */
-const morph = (el, change) => {
-  if (!document.startViewTransition || calm.matches) return change();
-  el.style.viewTransitionName = 'plate';
-  const t = document.startViewTransition(change), end = () => { el.style.viewTransitionName = ''; };
-  t.ready.catch(() => {}); t.finished.then(end, end);
+  markSaved(d); refresh();
 };
 
 /* ---------- finding ---------- */
@@ -149,7 +138,6 @@ const passes = d => {
   if (f.q && !d.hit(f.q)) return false;
   for (const t of f.tags) if (!d.tags.includes(t)) return false;
   if (f.saved && !saved.has(d.n)) return false;
-  if (f.answered && !answers[d.n]) return false;
   return true;
 };
 const facet = (host, label, isOn, toggle, count) => {
@@ -176,7 +164,7 @@ const buildFacets = () => {
   const other = [...new Set(book.flatMap(d => d.tags))].filter(t => !TAG.has(t)); if (other.length) row('Other', other);
   const mine = row('Yours', []);
   facets.push(facet(mine, 'Saved', () => f.saved, () => { f.saved = !f.saved; }, () => saved.size));
-  facets.push(facet(mine, 'Answered', () => f.answered, () => { f.answered = !f.answered; }, () => Object.keys(answers).length));
+  mine.firstChild.classList.add('kept');
 };
 const ORDER = {
   n: (a, b) => a.n - b.n,
@@ -190,17 +178,16 @@ const refresh = () => {
   const list = $('list'), on = new Set(shown);
   for (const d of book) d.el.hidden = !on.has(d);
   if (lastOrder !== f.sort) { list.append(...[...book].sort(ORDER[f.sort]).map(d => d.el)); lastOrder = f.sort; }
-  list.className = f.view + (f.saved ? ' kept' : '');
+  list.className = f.view;
   facets.forEach(u => u());
-  const filtered = f.q || f.tags.size || f.saved || f.answered;
+  const filtered = f.q || f.tags.size || f.saved;
   $('clear').hidden = !filtered;
-  $('copyall').hidden = !((f.saved || f.answered) && shown.length);
+  $('copyall').hidden = !(f.saved && shown.length);
   $('copyall').textContent = shown.length === 1 ? 'Copy this one' : `Copy these ${shown.length}`;
-  const side = f.tags.size + f.saved + f.answered;
+  const side = f.tags.size + f.saved;
   $('more').textContent = side ? `Tags (${side})` : 'Tags';
   $('count').textContent = shown.length ? `${shown.length} of ${book.length} scenarios`
     : f.saved && !saved.size ? 'Nothing saved yet. Pull the ribbon on any scenario to keep it here.'
-    : f.answered && !Object.keys(answers).length ? 'No answers yet. Open a scenario and write one in the box under it.'
     : 'No scenario matches. Clear the filters or try another word.';
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === f.view));
   highlight(); edge.sync(); writeUrl();
@@ -222,7 +209,7 @@ const highlight = () => {
   }
   if (ranges.length) CSS.highlights.set('found', new Highlight(...ranges));
 };
-const clearAll = () => { f.q = ''; $('q').value = ''; f.tags.clear(); f.saved = f.answered = false; };
+const clearAll = () => { f.q = ''; $('q').value = ''; f.tags.clear(); f.saved = false; };
 
 /* Filters live in the address, so a filtered page can be linked to */
 const writeUrl = () => {
@@ -230,7 +217,6 @@ const writeUrl = () => {
   if (f.q) p.set('q', f.q);
   if (f.tags.size) p.set('tags', [...f.tags].join(','));
   if (f.saved) p.set('saved', '1');
-  if (f.answered) p.set('answered', '1');
   if (f.sort !== 'n') p.set('order', f.sort);
   if (f.view !== 'wall') p.set('view', f.view);
   const s = p.toString().replace(/%2C/g, ',');
@@ -243,7 +229,7 @@ const readUrl = () => {
   const known = new Map([...TAG.keys(), ...book.flatMap(d => d.tags)].map(t => [t.toLowerCase(), t]));
   known.set('spicy', 'Smut'); known.set('period', 'Historical');
   f.tags = new Set([...list('tags'), ...list('setting'), ...list('tone')].map(t => known.get(t.toLowerCase())).filter(Boolean));
-  f.saved = p.has('saved'); f.answered = p.has('answered');
+  f.saved = p.has('saved');
   if (ORDER[p.get('order')]) f.sort = p.get('order');
   if (p.get('view') === 'text') f.view = 'text';
   $('sort').value = f.sort;
@@ -251,23 +237,38 @@ const readUrl = () => {
 
 /* ---------- the painted edge ----------
    Every picture is one page of a closed book, dyed in its own colour and seen from the side.
-   Pages near the pointer fan open into the real picture. Filtering makes the book thinner. */
+   The open page lies in the middle. A closed page is never thinner than `thin`, however many there are, so each one can be hit;
+   whatever does not fit runs on past the window. Pointing at a page lifts it out and moves nothing else.
+   The narrow strip underneath (#map) always shows the whole book. Filtering makes the book thinner. */
 const edge = (() => {
   const host = $('edge'), cv = host.querySelector('canvas'), ctx = cv.getContext('2d'), leaf = $('leaf').firstElementChild;
-  const RIBBON = 30, CELL = [40, 300];
+  const map = $('map'), mcv = map.querySelector('canvas'), mctx = mcv.getContext('2d'), mapBase = make('canvas');
+  const RIBBON = 30, CELL = [40, 300], PER_ROW = 200;      /* edge.webp: one cell per picture, 200 to a row (see tools/refresh.py) */
+  const TICKS = 9;                                         /* room under the map for the saved marks */
   const strip = new Image();
-  let pages = [], W = 0, H = 0, pageW = 0, dpr = 1, side = 0, pos = 0, target = null, raf = 0, open = 0, ride = null, last = 0, rects = [];
+  let pages = [], W = 0, H = 0, pageW = 0, dpr = 1, side = 0, thin = 22, closed = 22, fits = false;
+  let pos = 0, target = null, hover = null, raf = 0, open = 0, ride = null, last = 0, rects = [], box = [], lead = null, mapStale = true;
+  const lifted = new Map();                                /* pages lifted out by the pointer, and how far (0 to 1) */
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-  const spread = d => { const s = W < 700 ? 2.3 : 1.5; return 1 / (1 + Math.pow(Math.abs(d) * s, 2.2)); };
+  /* How wide a page stands open at distance d from the reading position, and the running total of that */
+  const fan = d => 1 / (1 + Math.pow(Math.abs(d) * (W < 700 ? 2.3 : 1.5), 2.2));
+  const FINE = 32; let total = [];
+  const area = d => { const a = Math.min(Math.abs(d) * FINE, total.length - 1.001), i = Math.floor(a); return Math.sign(d) * (total[i] + (total[i + 1] - total[i]) * (a - i)); };
+
   /* Page widths for a given reading position; pos runs from 0 to the number of pages */
   const layout = at => {
-    let u = 0, sumM = 0, sumK = 0; const ks = [];
-    for (const p of pages) { const k = p.m * spread(u + p.m / 2 - at) * open; u += p.m; sumM += p.m; sumK += k; ks.push(k); }
-    const room = Math.min(W, pageW * sumM), b = sumM - sumK < 1e-6 ? pageW : Math.max(0, Math.min(pageW, (room - pageW * sumK) / (sumM - sumK)));
-    let x = 0;
-    return pages.map((p, i) => { const w = p.m * b + (pageW - b) * ks[i], r = { x, w, k: ks[i] }; x += w; return r; });
+    let n = 0; for (const p of pages) n += p.m;
+    const c = open / (2 * area(.5)), s = c * (area(n - at) + area(at));
+    const b = n - s < 1e-6 ? pageW : clamp((W - pageW * s) / (n - s), thin, pageW), x = d => b * d + (pageW - b) * c * area(d);
+    const l = x(-at), r = x(n - at);
+    closed = b; fits = r - l <= W + 1;
+    const shift = fits ? (W - l - r) / 2 : clamp(W / 2, W - r, -l);
+    let u = 0, from = l;
+    return pages.map(p => { const k = p.m * fan(u + p.m / 2 - at) * open; u += p.m; const to = x(u - at), o = { x: shift + from, w: to - from, k }; from = to; return o; });
   };
   const centre = p => { let u = 0; for (const q of pages) { if (q === p) return u + q.m / 2; u += q.m; } return u; };
+  const pageAt = at => { let u = 0, found = null; for (const p of pages) { u += p.m; if (p.to) { found = p; if (u >= at) break; } } return found; };
   const picture = p => {
     if (!p.pic) { p.pic = new Image(); p.pic.onload = wake; p.pic.src = thumb(p.d.n); }
     return p.pic.complete && p.pic.naturalWidth ? p.pic : null;
@@ -282,73 +283,115 @@ const edge = (() => {
     raf = 0;
     const dt = Math.min(50, now - last || 16); last = now;
     const ease = 1 - Math.pow(.0012, dt / 260); let busy = false;
-    for (const p of pages) if (p.m !== p.to) { p.m += (p.to - p.m) * (calm.matches ? 1 : ease); if (Math.abs(p.to - p.m) < .004) p.m = p.to; busy = true; }
+    for (const p of pages) if (p.m !== p.to) { p.m += (p.to - p.m) * (calm.matches ? 1 : ease); if (Math.abs(p.to - p.m) < .004) p.m = p.to; busy = mapStale = true; }
     const goal = target ? centre(target) : 0; let speed = 0;
     if (ride) {
       const t = Math.min(1, (now - ride.t0) / ride.ms), e = 1 - Math.pow(1 - t, 4), next = ride.from + (goal - ride.from) * e;
       speed = Math.abs(next - pos) / dt; pos = next; busy = true;
       if (t === 1) { const done = ride.done; ride = null; done && setTimeout(done, 160); }
-    } else if (!held) {
+    } else if (!loose) {
       const step = (goal - pos) * (calm.matches ? 1 : 1 - Math.pow(.0009, dt / 420));
       pos += step; if (Math.abs(goal - pos) < .003) pos = goal; else busy = true;
-    } else busy = heldMoved;
-    const want = Math.max(.25, 1 - speed * 6);            /* pages stay nearly shut while the book is riffled */
+      speed = Math.max(0, Math.abs(step) / dt - .03);
+    }
+    const want = calm.matches ? 1 : Math.max(.25, 1 - speed * 6);     /* pages stay nearly shut while the book is riffled */
     open += (want - open) * (calm.matches ? 1 : Math.min(1, dt / 130)); if (Math.abs(want - open) > .003) busy = true; else open = want;
+    if (hover && !lifted.has(hover)) lifted.set(hover, 0);
+    for (const [p, q] of lifted) {
+      const to = p === hover ? 1 : 0, v = Math.abs(to - q) < .01 || calm.matches ? to : q + (to - q) * Math.min(1, dt / 55);
+      if (v !== to) busy = true; if (v || to) lifted.set(p, v); else lifted.delete(p);
+    }
     paint(speed);
     if (busy) wake();
   };
+  /* One page: its slice of the painted edge, with the real picture faded in over it */
+  const drawPage = (c, p, x, w, h, show, crisp) => {
+    const cell = TINTS[p.d.n];
+    if (cell && strip.complete && strip.naturalWidth) {
+      const sw = Math.min(CELL[0], w / h * CELL[1]), sh = c === ctx ? CELL[1] : Math.min(CELL[1], sw * h / w);
+      c.drawImage(strip, cell[2] % PER_ROW * CELL[0] + (CELL[0] - sw) / 2, Math.floor(cell[2] / PER_ROW) * CELL[1] + (CELL[1] - sh) * .2, sw, sh, x, 0, w, h);
+    } else { c.fillStyle = `oklch(.52 ${Math.min(.16, p.d.c * 1.2)} ${p.d.h})`; c.fillRect(x, 0, w, h); }
+    if (show <= 0) return;
+    const im = (crisp && sharp(p)) || picture(p); if (!im) return;
+    const iw = im.naturalWidth, ih = im.naturalHeight, sw = Math.min(iw, w / h * ih);
+    c.globalAlpha = Math.min(1, show); c.drawImage(im, (iw - sw) / 2, 0, sw, ih, x, 0, w, h); c.globalAlpha = 1;
+  };
+  const bookmark = ({ x, w, y, h }, gold) => {              /* ribbons of saved pages hang out of the book */
+    const rw = clamp(w * .5, 5, 13), rx = x + w / 2 - rw / 2, foot = y + h;
+    ctx.fillStyle = gold; ctx.beginPath(); ctx.moveTo(rx, foot); ctx.lineTo(rx + rw, foot); ctx.lineTo(rx + rw, foot + 22); ctx.lineTo(rx + rw / 2, foot + 16); ctx.lineTo(rx, foot + 22); ctx.fill();
+  };
   const paint = speed => {
-    rects = layout(pos);
+    rects = layout(pos); box = [];
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H + RIBBON);
     const gold = getComputedStyle(document.documentElement).getPropertyValue('--gold');
-    let lead = null, best = 0;
-    /* Closed pages stand a little shorter and swell towards the open one, like a wave under the pointer */
-    const shape = new Path2D(), box = []; let u = 0;
+    let best = 0, u = 0; lead = null;
+    /* Closed pages stand a little shorter and swell towards the open one, like a wave */
+    const shape = new Path2D();
     pages.forEach((p, i) => {
       const { x, w, k } = rects[i], off = (u + p.m / 2 - pos) / (W < 700 ? 22 : 15); u += p.m;
-      if (w < .05) return;
+      if (w < .05 || x > W || x + w < 0) return;
       const x0 = Math.round(x * dpr) / dpr, x1 = Math.round((x + w) * dpr) / dpr, full = Math.max(1 / dpr, x1 - x0);
       const ww = full > 4 ? full - Math.min(6, 1 + full * .04) : full;
       const lift = Math.max(Math.min(1, k * 1.15), Math.min(1, w / pageW * 1.2), .55 / (1 + off * off)), hh = H * (.7 + .3 * lift);
-      box[i] = { x0, ww, y: (H - hh) / 2, hh };
+      box[i] = { x: x0, w: ww, y: (H - hh) / 2, h: hh };
       shape.roundRect(x0, (H - hh) / 2, ww, hh, full > 4 ? Math.min(14, ww / 2.6) : 0);
+      if (k >= best) { best = k; lead = i; }
     });
     ctx.save(); ctx.clip(shape);
     pages.forEach((p, i) => {
-      const { w, k } = rects[i]; if (!box[i]) return;
-      const { x0, ww } = box[i];
-      const cell = TINTS[p.d.n];
-      if (cell && strip.complete && strip.naturalWidth) {
-        const sw = Math.min(CELL[0], ww / H * CELL[1]);
-        ctx.drawImage(strip, cell[2] * CELL[0] + (CELL[0] - sw) / 2, 0, sw, CELL[1], x0, 0, ww, H);
-      } else { ctx.fillStyle = `oklch(.52 ${Math.min(.16, p.d.c * 1.2)} ${p.d.h})`; ctx.fillRect(x0, 0, ww, H); }
-      const wide = w / pageW;                              /* with few pages left, every one is shown in full */
-      if ((k > .012 || wide > .3) && speed < .05) {
-        const im = (p === target && k > .9 && sharp(p)) || picture(p);
-        if (im) {
-          const iw = im.naturalWidth, ih = im.naturalHeight, sw = Math.min(iw, ww / H * ih);
-          ctx.globalAlpha = Math.min(1, Math.max(0, (k - .02) / .2, (wide - .3) / .3));
-          ctx.drawImage(im, (iw - sw) / 2, 0, sw, ih, x0, 0, ww, H); ctx.globalAlpha = 1;
-        }
-      }
-      if (k >= best) { best = k; lead = i; }
+      if (!box[i]) return; const { w, k } = rects[i], wide = w / pageW;   /* with few pages left, every one is shown in full */
+      drawPage(ctx, p, box[i].x, box[i].w, H, speed < .05 ? Math.max((k - .02) / .2, (wide - .2) / .12) : 0, p === target && k > .9);
     });
     ctx.restore();
-    pages.forEach((p, i) => {
-      if (!box[i]) return;
-      const { x0, ww, y, hh } = box[i], foot = y + hh;
-      if (saved.has(p.d.n) && p.m > .5) {                  /* bookmark ribbons hang out of the book */
-        const rw = Math.max(5, Math.min(13, ww * .5)), rx = x0 + ww / 2 - rw / 2;
-        ctx.fillStyle = gold; ctx.beginPath(); ctx.moveTo(rx, foot); ctx.lineTo(rx + rw, foot); ctx.lineTo(rx + rw, foot + 22); ctx.lineTo(rx + rw / 2, foot + 16); ctx.lineTo(rx, foot + 22); ctx.fill();
-      }
-    });
-    if (lead != null) {
-      const w = leaf.offsetWidth, x = Math.max(side, Math.min(W - w - side, rects[lead].x));
-      leaf.style.transform = `translateX(${Math.round(x)}px)`;
-      label(pages[lead].d);
+    pages.forEach((p, i) => { if (box[i] && p.m > .5 && saved.has(p.d.n)) bookmark(box[i], gold); });
+    for (const [p, q] of [...lifted].sort((a, b) => a[1] - b[1])) {
+      const i = pages.indexOf(p), b = box[i], mid = box[lead]; if (!b || !q || i === lead) continue;
+      const w = Math.max(b.w, b.w + (Math.min(pageW * .66, W * .4) - b.w) * q), h = Math.max(b.h, b.h + (H * .95 - b.h) * q);
+      let lo = 4, hi = W - 4 - w; if (rects[lead].k > .6) { if (i < lead) hi = Math.min(hi, mid.x - 5 - w); else lo = Math.max(lo, mid.x + mid.w + 5); }
+      const o = { x: hi < lo ? b.x : clamp(b.x + b.w / 2 - w / 2, lo, hi), w, y: (H - h) / 2, h };
+      ctx.save(); ctx.beginPath(); ctx.roundRect(o.x, o.y, w, h, Math.min(14, w / 2.6));
+      ctx.shadowColor = `rgba(0,0,0,${.5 * q})`; ctx.shadowBlur = 16 * dpr; ctx.fillStyle = '#222'; ctx.fill(); ctx.shadowColor = 'transparent';
+      ctx.clip(); drawPage(ctx, p, o.x, w, H, q); ctx.restore();
+      if (saved.has(p.d.n)) bookmark(o, gold);
+      box[i] = o;
     }
-    leaf.style.visibility = lead == null ? 'hidden' : '';
+    const at = hover && box[pages.indexOf(hover)] ? pages.indexOf(hover) : lead;
+    if (at != null) {
+      label(pages[at].d);
+      leaf.style.transform = `translateX(${Math.round(Math.max(side, Math.min(W - leaf.offsetWidth - side, box[at].x)))}px)`;
+    }
+    leaf.style.visibility = at == null ? 'hidden' : '';
+    paintMap(gold);
   };
+
+  /* The whole book in one strip. The bright part is what the wheel shows now, gold marks are saved pages. */
+  const paintMap = gold => {
+    const w = mcv.width / dpr, h = mcv.height / dpr, tall = h - TICKS; if (w < 1) return;
+    map.classList.toggle('idle', fits); if (fits) return;
+    let n = 0; for (const p of pages) n += p.m;
+    if (mapStale) {
+      mapStale = false; mapBase.width = mcv.width; mapBase.height = mcv.height;
+      const c = mapBase.getContext('2d'); c.scale(dpr, dpr); let u = 0;
+      for (const p of pages) { const x0 = Math.floor(u / n * w * dpr) / dpr, x1 = Math.floor((u + p.m) / n * w * dpr) / dpr; u += p.m; if (x1 > x0) drawPage(c, p, x0, x1 - x0, tall, 0); }
+    }
+    let u = 0, a = null, b = 0, at = 0;
+    pages.forEach((p, i) => {
+      const { x, w: pw } = rects[i];
+      if (pw > .05 && x < W && x + pw > 0) { if (a == null) a = u + p.m * Math.max(0, -x) / pw; b = u + p.m * Math.min(1, (W - x) / pw); }
+      if (i === lead) at = u + p.m / 2; u += p.m;
+    });
+    const xa = a / n * w, xb = b / n * w, ink = getComputedStyle(host).color;
+    const cut = (x, wd, r) => { mctx.beginPath(); mctx.roundRect(x, 0, wd, tall, r); };
+    mctx.setTransform(dpr, 0, 0, dpr, 0, 0); mctx.clearRect(0, 0, w, h);
+    const lay = () => mctx.drawImage(mapBase, 0, 0, w, h);
+    mctx.save(); cut(0, w, 8); mctx.clip(); mctx.globalAlpha = .38; lay(); mctx.restore();
+    mctx.save(); cut(xa, xb - xa, 8); mctx.clip(); lay(); mctx.restore();
+    mctx.strokeStyle = ink; mctx.lineWidth = 2; mctx.beginPath(); mctx.roundRect(xa + 1, 1, Math.max(4, xb - xa - 2), tall - 2, 7); mctx.stroke();
+    mctx.fillStyle = ink; mctx.beginPath(); mctx.roundRect(clamp(at / n * w - 2, 0, w - 4), 0, 4, tall, 2); mctx.fill();
+    mctx.fillStyle = gold; u = 0; const tick = clamp(w / n * .6, 1.5, 6);
+    for (const p of pages) { if (p.m > .5 && saved.has(p.d.n)) mctx.fillRect((u + p.m / 2) / n * w - tick / 2, h - 5, tick, 4); u += p.m; }
+  };
+
   let labelled;
   const label = d => {
     if (labelled === d) return; labelled = d;
@@ -358,92 +401,113 @@ const edge = (() => {
   const wake = () => { if (!raf) { raf = requestAnimationFrame(draw); } };
   const live = () => pages.filter(p => p.to);
   const say = () => {
-    if (!target) return; const l = live();
-    host.setAttribute('aria-valuemax', l.length || 1); host.setAttribute('aria-valuenow', l.indexOf(target) + 1);
+    const l = live(), i = l.indexOf(target); $('e-prev').disabled = i < 1; $('e-next').disabled = i < 0 || i === l.length - 1;
+    if (!target) return;
+    host.setAttribute('aria-valuemax', l.length || 1); host.setAttribute('aria-valuenow', i + 1);
     host.setAttribute('aria-valuetext', `${target.d.title}, ${target.d.name}`);
   };
-  const aim = p => { if (p && p !== target) { target = p; say(); wake(); } };
-  /* Which page would sit under x once the book has settled there */
-  const under = x => {
-    const l = live(); if (!l.length) return null;
-    let lo = 0, hi = l.length; const o = open; open = 1;
-    for (let i = 0; i < 18; i++) {
-      const mid = (lo + hi) / 2, r = layout(mid); let u = 0, at = 0;
-      for (let j = 0; j < pages.length; j++) { const m = pages[j].m; if (u + m >= mid) { at = r[j].x + r[j].w * (m ? (mid - u) / m : 0); break; } u += m; }
-      at < x ? lo = mid : hi = mid;
-    }
-    open = o;
-    let u = 0; for (const p of pages) { u += p.m; if (p.to && u >= (lo + hi) / 2) return p; }
-    return l[l.length - 1];
-  };
+  const aim = p => { hover = null; if (p && p !== target) { target = p; say(); } wake(); };
+  const step = by => { if (ride) return; const l = live(); aim(l[clamp(l.indexOf(target) + by, 0, l.length - 1)]); };
   const size = () => {
     const r = host.getBoundingClientRect(); W = r.width; H = r.height - RIBBON; pageW = H * 2 / 3; dpr = Math.min(2, devicePixelRatio || 1);
-    side = parseFloat(getComputedStyle(document.querySelector('.head')).paddingLeft);
-    cv.width = Math.round(W * dpr); cv.height = Math.round(r.height * dpr); wake();
+    thin = W < 700 ? 16 : 22; side = parseFloat(getComputedStyle(document.querySelector('.head')).paddingLeft);
+    total = [0]; for (let i = 1; i <= 80 * FINE; i++) total[i] = total[i - 1] + (fan((i - 1) / FINE) + fan(i / FINE)) / 2 / FINE;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(r.height * dpr);
+    mcv.width = Math.round(map.clientWidth * dpr); mcv.height = Math.round(map.clientHeight * dpr); mapStale = true; wake();
   };
 
-  let held = null, heldMoved = false;
+  /* Pointing lifts a page out */
   const at = e => e.clientX - host.getBoundingClientRect().left;
+  const pageUnder = x => pages[rects.findIndex(r => r.w > .05 && x >= r.x && x < r.x + r.w)] || null;
+  const point = p => {
+    if (p === hover) return; hover = p && p.to ? p : null; wake();
+    if (hover) { const i = pages.indexOf(p); for (let j = i - 4; j <= i + 4; j++) if (pages[j]) picture(pages[j]); }   /* have the next few ready */
+  };
+  host.addEventListener('pointerleave', e => { if (!leaf.contains(e.relatedTarget)) point(null); });
+  leaf.addEventListener('pointerleave', e => { if (!host.contains(e.relatedTarget)) point(null); });
+
+  /* Dragging turns the wheel, and so does scrolling sideways */
+  let held = null, loose = false, dragged = false, rolling, notch = 0;
+  const drift = to => { hover = null; pos = clamp(to, .5, Math.max(.5, live().length - .5)); const p = pageAt(pos); if (p !== target) { target = p; say(); } wake(); };
   host.addEventListener('pointermove', e => {
     if (ride) return;
-    if (e.pointerType === 'mouse') return aim(under(at(e)));
-    if (!held) return;
-    const dx = e.clientX - held.x; if (Math.abs(dx) > 7) held.drag = true;
-    if (held.drag) {
-      const n = live().length; pos = Math.max(.5, Math.min(n - .5, held.pos - dx / 15)); heldMoved = true;
-      held.v = held.v * .6 + (e.clientX - held.px) / Math.max(1, e.timeStamp - held.pt) * .4; held.px = e.clientX; held.pt = e.timeStamp;
-      let u = 0; for (const p of pages) { u += p.m; if (p.to && u >= pos) { if (target !== p) { target = p; say(); } break; } }
-      wake();
+    if (!held) { if (e.pointerType === 'mouse') point(pageUnder(at(e))); return; }
+    if (!held.drag) {
+      if (fits || Math.abs(e.clientX - held.x) < 7) return;
+      held.drag = loose = true; held.x = e.clientX; held.pos = pos; host.classList.add('held');
     }
+    held.v = held.v * .6 + (e.clientX - held.px) / Math.max(1, e.timeStamp - held.pt) * .4; held.px = e.clientX; held.pt = e.timeStamp;
+    drift(held.pos - (e.clientX - held.x) / closed);
   });
   host.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse' || ride) return;
-    held = { x: e.clientX, px: e.clientX, pt: e.timeStamp, pos, v: 0, drag: false }; heldMoved = false;
+    dragged = false; if (ride || e.button) return;
+    held = { x: e.clientX, px: e.clientX, pt: e.timeStamp, pos, v: 0, drag: false };
     try { host.setPointerCapture(e.pointerId); } catch (err) {}
   });
-  let dragged = false;
-  const letGo = () => {
-    if (!held) return; dragged = held.drag;
-    if (held.drag) { const l = live(), i = l.indexOf(target); aim(l[Math.max(0, Math.min(l.length - 1, i - Math.round(held.v * 16)))]); }
+  const letGo = e => {
+    if (!held) return; dragged = held.drag; loose = false; host.classList.remove('held');
+    if (held.drag && e.timeStamp - held.pt < 90) step(-Math.round(held.v * 240 / closed));     /* a flick keeps going, a careful stop stays put */
     held = null; wake();
   };
   host.addEventListener('pointerup', letGo); host.addEventListener('pointercancel', letGo);
+  host.addEventListener('wheel', e => {
+    if (ride || e.ctrlKey) return;
+    if (e.shiftKey) {                                                                          /* one notch, one page; smooth wheels add up to a notch */
+      e.preventDefault(); const d = (e.deltaX || e.deltaY) * (e.deltaMode ? 33 : 1);
+      notch = notch * d < 0 ? d : notch + d; if (Math.abs(notch) >= 80) { step(Math.sign(notch)); notch = 0; }
+      return;
+    }
+    if (fits || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;                              /* up and down still scrolls the page */
+    e.preventDefault(); loose = true; drift(pos + e.deltaX * (e.deltaMode ? 24 : 1) / closed);
+    clearTimeout(rolling); rolling = setTimeout(() => { loose = false; wake(); }, 130);
+  }, { passive: false });
   host.addEventListener('click', e => {
     if (dragged) { dragged = false; return; }
     if (ride) return;
-    const x = at(e), i = rects.findIndex(r => r.w > 0 && x >= r.x && x < r.x + r.w), hit = e.detail === 0 ? target : pages[i];
-    if (!hit) return;
-    if (hit === target || rects[i].k > .5) return reader.open(hit.d, plate());
+    const hit = e.detail === 0 ? target : hover || pageUnder(at(e)); if (!hit) return;
+    /* A page that can be seen opens; on a touch screen a closed one comes to the middle first */
+    if (hit === hover || hit === target || rects[pages.indexOf(hit)].k > .5 || rects[pages.indexOf(hit)].w > pageW * .6) return reader.open(hit.d, plate(hit));
     aim(hit);
   });
   host.addEventListener('keydown', e => {
-    const l = live(), i = l.indexOf(target); let j = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') j = i + 1; else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') j = i - 1;
-    else if (e.key === 'PageUp') j = i + 10; else if (e.key === 'PageDown') j = i - 10;
-    else if (e.key === 'Home') j = 0; else if (e.key === 'End') j = l.length - 1;
-    else if ((e.key === 'Enter' || e.key === ' ') && target) { e.preventDefault(); return reader.open(target.d, plate()); }
-    if (j == null) return; e.preventDefault(); e.stopPropagation(); aim(l[Math.max(0, Math.min(l.length - 1, j))]);
+    const n = live().length, by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10, Home: -n, End: n }[e.key];
+    if ((e.key === 'Enter' || e.key === ' ') && target) { e.preventDefault(); return reader.open(target.d, plate(target)); }
+    if (by) { e.preventDefault(); e.stopPropagation(); step(by); }
   });
-  leaf.addEventListener('click', e => { if (plainClick(e) && target) { e.preventDefault(); reader.open(labelled, plate()); } });
+  leaf.addEventListener('click', e => { if (plainClick(e) && labelled) { e.preventDefault(); reader.open(labelled, plate(pages.find(p => p.d === labelled))); } });
 
-  /* A real picture laid over the open page, so it can travel into the reader */
-  const plate = () => {
-    const i = pages.indexOf(target), r = rects[i]; if (!r || r.w < pageW * .6) return null;
-    const im = make('img'); im.src = thumb(target.d.n); im.alt = '';
-    im.style.cssText = `position:absolute;top:0;left:${r.x}px;width:${r.w}px;height:${H}px;object-fit:cover;border-radius:14px;pointer-events:none`;
+  /* The buttons turn one page, or keep turning while they are held down */
+  for (const [id, by] of [['e-prev', -1], ['e-next', 1]]) {
+    const b = $(id); let timer, ran = false;
+    const stop = () => { clearTimeout(timer); clearInterval(timer); };
+    b.addEventListener('pointerdown', e => { if (e.button) return; ran = false; stop(); timer = setTimeout(() => { ran = true; timer = setInterval(() => b.disabled ? stop() : step(by), 110); }, 380); });
+    for (const t of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(t, stop);
+    b.addEventListener('click', e => { if (!ran || !e.detail) step(by); ran = false; });
+  }
+  /* The map jumps anywhere in the book */
+  const jump = e => { if (ride) return; const r = map.getBoundingClientRect(); let n = 0; for (const p of pages) n += p.m; aim(pageAt(clamp((e.clientX - r.left) / r.width, 0, 1) * n)); };
+  map.addEventListener('pointerdown', e => { if (e.button) return; try { map.setPointerCapture(e.pointerId); } catch (err) {} jump(e); });
+  map.addEventListener('pointermove', e => { if (e.buttons & 1) jump(e); });
+
+  /* A real picture laid over the page, so it can travel into the reader */
+  const plate = p => {
+    const b = p && box[pages.indexOf(p)]; if (!b || b.w < 60) return null;
+    const im = make('img'); im.src = thumb(p.d.n); im.alt = '';
+    im.style.cssText = `position:absolute;top:${b.y}px;left:${b.x}px;width:${b.w}px;height:${b.h}px;object-fit:cover;border-radius:14px;pointer-events:none`;
     host.append(im); im.temporary = true; return im;
   };
 
   return {
     start() {
       pages = [...book].sort(ORDER.colour).map(d => ({ d, m: 1, to: 1 }));
-      strip.onload = wake; strip.src = 'assets/edge.webp';
-      new ResizeObserver(size).observe(host); size();
+      strip.onload = () => { mapStale = true; wake(); }; strip.src = 'assets/edge.webp';
+      const ro = new ResizeObserver(size); ro.observe(host); ro.observe(map); size();
       const i = Math.floor(pages.length * (.18 + Math.random() * .64)); target = pages[i]; pos = Math.max(0, i - 14); say();
     },
     sync() {
       const on = new Set(shown); let any = false;
       for (const p of pages) { p.to = on.has(p.d) ? 1 : 0; any = any || p.to; }
+      if (hover && !hover.to) hover = null;
       if (!target || !target.to) {
         const i = pages.indexOf(target); let best = null, gap = 1e9;
         pages.forEach((p, j) => { if (p.to && Math.abs(j - i) < gap) { gap = Math.abs(j - i); best = p; } });
@@ -451,14 +515,14 @@ const edge = (() => {
       }
       say(); wake();
     },
-    resort() { pages.sort((a, b) => ORDER.colour(a.d, b.d)); wake(); },
+    resort() { pages.sort((a, b) => ORDER.colour(a.d, b.d)); mapStale = true; say(); wake(); },
     follow(d) { const p = pages.find(p => p.d === d); if (p && p.to) aim(p); },
+    step,
     visible() { const r = host.getBoundingClientRect(); return r.bottom > 160 && r.top < innerHeight - 160; },
     riffle(d, done) {
       const p = pages.find(p => p.d === d); if (!p || !p.to || calm.matches) { aim(p); return done(null); }
-      target = p; say(); const n = live().length, gap = Math.abs(centre(p) - pos);
-      if (gap < n * .3) pos = centre(p) > n / 2 ? Math.min(pos, n * .08) : Math.max(pos, n * .92);
-      ride = { from: pos, t0: performance.now(), ms: 700 + 5 * Math.abs(centre(p) - pos), done: () => done(plate()) }; wake();
+      target = p; hover = null; say(); const gap = Math.abs(centre(p) - pos);
+      ride = { from: pos, t0: performance.now(), ms: 700 + 5 * gap, done: () => done(plate(p)) }; wake();
     }
   };
 })();
@@ -477,7 +541,7 @@ const reader = (() => {
     story($('r-text'), d.text); $('r-file').textContent = `Picture ${d.n}: ${d.file}`;
     const im = $('r-img'); im.parentNode.style.backgroundImage = `url(${thumb(d.n)})`; im.src = pic(d.n); im.alt = `Picture ${d.n}: ${d.name}`;
     tip.hide(); $('r-tags').replaceChildren(...d.tags.map(t => { const b = tagButton('tag', t); b.onclick = () => onlyTag(t); return b; }));
-    $('r-answer').value = answers[d.n] || ''; copyLabel(); markSaved(d);
+    markSaved(d);
     for (const [id, step, word] of [['r-prev', -1, 'Previous'], ['r-next', 1, 'Next']]) {
       const n = beside(step), b = $(id); b.disabled = !n; if (!n) continue;
       b.setAttribute('aria-label', `${word}: ${n.title}`); b.title = n.title;
@@ -487,7 +551,6 @@ const reader = (() => {
     document.title = `${d.title} | Bot scenario book`;
     box.querySelector('.page').scrollTop = 0; box.querySelector('.spread').scrollTop = 0;
   };
-  const copyLabel = () => { $('r-copy').textContent = answers[current.n] ? 'Copy scenario and answer' : 'Copy scenario'; };
   const travel = (src, dst, change) => {
     if (!document.startViewTransition || calm.matches || !src) { change(); if (src && src.temporary) src.remove(); return; }
     src.style.viewTransitionName = 'plate';
@@ -546,14 +609,10 @@ const reader = (() => {
     a.download = `${pad(d.n)}-${fold(d.title).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.json`; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000); toast('Card downloaded');
   };
-  $('r-answer').oninput = e => {
-    const v = e.target.value; if (v.trim()) answers[current.n] = v; else delete answers[current.n];
-    store.set('answers', answers); copyLabel(); facets.forEach(u => u());
-  };
   box.addEventListener('cancel', e => { e.preventDefault(); close(); });
 
   let sx = 0, sy = 0, swiping = false;
-  box.addEventListener('touchstart', e => { swiping = e.touches.length === 1 && !e.target.closest('textarea'); sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  box.addEventListener('touchstart', e => { swiping = e.touches.length === 1; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   box.addEventListener('touchend', e => {
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
     if (swiping && !String(getSelection()) && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.8) turn(dx < 0 ? 1 : -1);
@@ -596,6 +655,8 @@ const pullShelf = on => {
   /* Far down the page the shelf only slides out of sight; near its own place it folds away */
   const far = !small.matches && document.querySelector('main').getBoundingClientRect().top <= bar.getBoundingClientRect().bottom;
   $('shelf').classList.toggle('pulled', on); $('shelf').classList.toggle('shut', !on && !far); $('panel').classList.toggle('open', on); sayShelf();
+  /* On a phone the tags open below the wheel, often under the bottom of the screen, so bring them up */
+  if (on && small.matches && !stuck) scrollTo({ top: document.querySelector('header').offsetHeight, behavior: calm.matches ? 'instant' : 'smooth' });
   if (!on && stuck) requestAnimationFrame(() => requestAnimationFrame(() => { const y = bar.getBoundingClientRect().top; if (y > 0) scrollBy({ top: y, behavior: 'instant' }); }));
 };
 $('more').onclick = () => pullShelf(small.matches ? !$('panel').classList.contains('open') : !shelfShown());
@@ -616,6 +677,7 @@ addEventListener('keydown', e => {
     else if (k === 's') $('r-save').click(); else if (k === 'c') $('r-copy').click(); else return;
     e.preventDefault();
   } else if (k === '/') { e.preventDefault(); $('q').focus(); }
+  else if ((k === 'arrowleft' || k === 'arrowright') && edge.visible()) { e.preventDefault(); edge.step(k === 'arrowleft' ? -1 : 1); }
 });
 
 /* ---------- colours for pictures added without running tools/refresh.py ---------- */
