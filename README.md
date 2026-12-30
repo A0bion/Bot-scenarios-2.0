@@ -11,8 +11,8 @@ You can also open `index.html` by double-clicking it.
 
 ## Add a scenario
 
-1. Put the picture in `pics/`, named by number: `130.webp`. 520 by 780 pixels fits best.
-2. Add a row to `scenarios.json` with the same fields as the others and `"n": 130`. `"tags"` takes as many tags as you like, spelled as in `assets/tags.js`.
+1. Put the picture in `pics/`, named by number: `378.webp`. 520 by 780 pixels fits best.
+2. Add a row to `scenarios.json` with the same fields as the others and `"n": 378`. `"tags"` takes as many tags as you like, spelled as in `assets/tags.js`.
 
 That is enough for the page to show it. To give it a small, fast picture and a place in the painted edge as well, run:
 
