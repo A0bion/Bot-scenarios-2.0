@@ -215,6 +215,8 @@ dialog::backdrop{background:none}
 dialog :focus-visible{outline-color:var(--page-ink)}
 .page:focus{outline:none}
 html:has(dialog[open]){overflow:hidden}
+html.zoomed:has(dialog[open]){overflow:visible}
+.zoomed dialog{overscroll-behavior:auto}
 .spread{--m:clamp(12px,1.6vw,24px);height:100%;display:grid;grid-template-columns:44px auto minmax(0,1fr) 44px;gap:var(--m);padding-inline:var(--m)}
 .turn{position:relative;overflow:hidden;border-radius:14px;height:min(56dvh,520px);align-self:center;background:oklch(.5 min(calc(var(--tc)*1.2),.15) var(--th));transition:height .35s var(--settle)}
 .turn i{position:absolute;inset:0;background:50%/cover no-repeat;mix-blend-mode:luminosity;opacity:.6;transition:opacity .2s}

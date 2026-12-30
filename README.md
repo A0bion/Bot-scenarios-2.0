@@ -35,6 +35,10 @@ Names, icons, hover notes, colours and order are all in `assets/tags.js`. The co
 
 A closed page is always at least 22 pixels wide, or 16 on a phone, however many scenarios there are. To change that, look for `thin =` in `assets/book.js`.
 
+## Zooming in a card
+
+Pinch on a touchpad to zoom, then move with two fingers in any direction. At the top or bottom edge the text scrolls on. The furthest zoom is `MOST =` in `assets/book.js`.
+
 ## Links you can share
 
 - One scenario: `#s42`

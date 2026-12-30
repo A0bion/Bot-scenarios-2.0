@@ -562,13 +562,63 @@ const reader = (() => {
     const end = () => { const to = dst(); if (to) to.style.viewTransitionName = ''; };
     t.ready.catch(() => {}); t.finished.then(end, end);
   };
+  /* Zooming with a touchpad. The card does this itself, because some browsers will not let you move around a zoomed
+     page while a card is open. Pinch to zoom, two fingers to move; at the top or bottom edge the text scrolls on. */
+  const zoom = (() => {
+    const MOST = 5, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v)); let z = 1, x = 0, y = 0, z0 = 1, homeY = null;
+    const native = () => !!window.visualViewport && visualViewport.scale > 1.01;               /* zoomed by the browser: before opening, or by touch */
+    const apply = () => {
+      if (z < 1.02) z = 1;
+      x = clamp(x, box.offsetWidth * (1 - z), 0); y = clamp(y, box.offsetHeight * (1 - z), 0);
+      box.style.transformOrigin = '0 0'; box.style.transform = z === 1 ? '' : `translate(${x}px,${y}px) scale(${z})`;
+      tip.hide();
+    };
+    const to = (next, cx, cy) => { next = clamp(next, 1, MOST); x = cx - (cx - x) * next / z; y = cy - (cy - y) * next / z; z = next; apply(); };
+    const reset = () => { z = 1; x = y = 0; apply(); };
+
+    box.addEventListener('wheel', e => {
+      if (native()) return;
+      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1;
+      if (e.ctrlKey) { e.preventDefault(); return to(z * Math.exp(-clamp(e.deltaY * unit, -30, 30) * .01), e.clientX, e.clientY); }   /* a pinch arrives as ctrl and scroll */
+      if (z === 1) return;
+      e.preventDefault();
+      const flip = e.shiftKey && !e.deltaX, dx = (flip ? e.deltaY : e.deltaX) * unit, dy = (flip ? 0 : e.deltaY) * unit, want = y - dy;
+      x -= dx; y = want; apply();
+      const rest = y - want, pane = rest && [e.target.closest('.page'), e.target.closest('.spread')].find(p => p && p.scrollHeight > p.clientHeight + 1);
+      if (pane) pane.scrollTop += rest / z;
+    }, { passive: false });
+    /* Safari on a Mac reports a pinch in its own way. Touch screens keep the browser's own zoom. */
+    if (!navigator.maxTouchPoints) {
+      box.addEventListener('gesturestart', e => { if (!native()) { e.preventDefault(); z0 = z; } });
+      box.addEventListener('gesturechange', e => { if (!native()) { e.preventDefault(); to(z0 * e.scale, e.clientX, e.clientY); } });
+      box.addEventListener('gestureend', e => { if (!native()) e.preventDefault(); });
+    }
+    /* Tabbing to a button outside the view brings it in */
+    box.addEventListener('focusin', e => {
+      if (z === 1 || e.target.matches('.page') || !e.target.matches(':focus-visible')) return;
+      const b = e.target.getBoundingClientRect(), pull = (a, c, size) => a < 16 ? 16 - a : c > size - 16 ? size - 16 - c : 0;
+      x += pull(b.left, b.right, box.offsetWidth); y += pull(b.top, b.bottom, box.offsetHeight); apply();
+    });
+    addEventListener('resize', () => { if (z > 1) apply(); });
+
+    /* When the browser itself is zoomed in, lift the scroll lock so it can move, and put the page behind back after */
+    const unlock = () => {
+      const on = box.open && native(), root = document.documentElement;
+      if (on && homeY === null) homeY = scrollY;
+      root.classList.toggle('zoomed', on);
+      if (!on && homeY !== null) { scrollTo({ top: homeY, behavior: 'instant' }); homeY = null; }
+    };
+    if (window.visualViewport) visualViewport.addEventListener('resize', unlock);
+    return { reset, unlock, native };
+  })();
+
   const onScreen = el => { const r = el.getBoundingClientRect(); return r.width && r.bottom > 0 && r.top < innerHeight; };
 
   const open = (d, src, push = true) => {
     if (box.open) return turnTo(d, 0);
     from = document.activeElement;
     if (push) { try { history.pushState({ reader: 1 }, '', '#s' + d.n); pushed = true; } catch (e) { pushed = false; } }
-    travel(src, () => $('r-img').parentNode, () => { fill(d); box.showModal(); box.querySelector('.spread').scrollTop = 0; });
+    travel(src, () => $('r-img').parentNode, () => { fill(d); zoom.reset(); box.showModal(); box.querySelector('.spread').scrollTop = 0; zoom.unlock(); });
   };
   const hide = () => {
     if (!box.open || !current) return;
@@ -576,7 +626,7 @@ const reader = (() => {
     current = null; document.title = 'Bot scenario book'; edge.follow(d);
     if (!d.el.hidden && !edge.visible() && !onScreen(d.el)) d.el.scrollIntoView({ block: 'center', behavior: 'instant' });
     travel($('r-img').parentNode, dst, () => {
-      box.close();
+      box.close(); zoom.reset(); zoom.unlock();
       const back = d.el.hidden || edge.visible() ? from : d.el.querySelector('.shot');
       if (back && back.isConnected) back.focus({ preventScroll: true });
     });
@@ -615,7 +665,7 @@ const reader = (() => {
   box.addEventListener('touchstart', e => { swiping = e.touches.length === 1; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
   box.addEventListener('touchend', e => {
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-    if (swiping && !String(getSelection()) && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.8) turn(dx < 0 ? 1 : -1);
+    if (swiping && !zoom.native() && !String(getSelection()) && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.8) turn(dx < 0 ? 1 : -1);
   }, { passive: true });
 
   const sync = () => {
